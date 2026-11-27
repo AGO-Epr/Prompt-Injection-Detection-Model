@@ -24,7 +24,7 @@ Docs/prompt_injection_detection_model_report.docx
 data/distilbert_test.csv
 data/distilbert_final_test.csv
 data/distilbert_final_predictions.csv
-
+data/distilbert_harddata_v2_predictions.csv
 # Training checkpoints and logs
 checkpoint-*/
 output/
@@ -44,3 +44,6 @@ Thumbs.db
 main.py
 evaluate_model.py
 prediction.py
+
+# Large DistilBERT model weights
+models/distilbert_harddata_v2/model.safetensors

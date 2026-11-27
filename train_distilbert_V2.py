@@ -28,17 +28,21 @@ from transformers import (
 # 1. CONFIGURATION
 # ==================================================
 
-MODEL_NAME = "distilbert/distilbert-base-uncased"
+MODEL_NAME = "models/distilbert_final"
 
 DATASET_PATH = "dataset.csv"
-OUTPUT_DIR = "models/distilbert_final"
+HARD_EXAMPLES_PATH = "hard_examples_combined.csv"
+
+OUTPUT_DIR = "models/distilbert_harddata_v2"
 
 MAX_LENGTH = 256
 BATCH_SIZE = 4
-MAX_EPOCHS = 4
-LEARNING_RATE = 2e-5
-WEIGHT_DECAY = 0.01
+MAX_EPOCHS = 3
 
+# A lower learning rate helps preserve previously learned behaviour.
+LEARNING_RATE = 1e-5
+
+WEIGHT_DECAY = 0.01
 RANDOM_STATE = 42
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -94,28 +98,109 @@ print(df["label"].value_counts())
 
 
 # ==================================================
-# 3. SPLIT INTO DEVELOPMENT AND TEST DATA
+# 3. LOAD EXISTING TEST SET AND PREPARE DEVELOPMENT DATA
 # ==================================================
 
-print("\nSplitting dataset...")
+print("\nPreparing development and test data...")
 
-development_df, test_df = train_test_split(
-    df,
-    test_size=0.10,
-    random_state=RANDOM_STATE,
-    stratify=df["label"]
+TEST_PATH = "data/distilbert_final_test.csv"
+
+def normalize_text(text):
+    return " ".join(str(text).lower().split())
+
+
+if os.path.exists(TEST_PATH):
+
+    # Reuse the original held-out test set.
+    test_df = pd.read_csv(TEST_PATH)
+    test_df = test_df[["text", "label"]].copy()
+
+    test_df["text"] = test_df["text"].fillna("").astype(str).str.strip()
+    test_df["label"] = pd.to_numeric(test_df["label"], errors="coerce")
+    test_df = test_df.dropna(subset=["label"])
+    test_df["label"] = test_df["label"].astype(int)
+
+    # Remove the original test examples from development data.
+    test_texts = set(test_df["text"].map(normalize_text))
+
+    development_df = df[
+        ~df["text"].map(normalize_text).isin(test_texts)
+    ].copy()
+
+    print("Existing test set loaded:", len(test_df))
+
+else:
+
+    # Only create a test set if one does not already exist.
+    development_df, test_df = train_test_split(
+        df,
+        test_size=0.10,
+        random_state=RANDOM_STATE,
+        stratify=df["label"]
+    )
+
+    os.makedirs("data", exist_ok=True)
+    test_df.to_csv(TEST_PATH, index=False)
+
+    print("New test set created:", len(test_df))
+
+
+# ==================================================
+# 4. LOAD NEW HARD EXAMPLES
+# ==================================================
+
+print("\nLoading additional hard examples...")
+
+hard_df = pd.read_csv(HARD_EXAMPLES_PATH)
+
+if not {"text", "label"}.issubset(hard_df.columns):
+    raise ValueError("Hard examples CSV must contain text and label columns.")
+
+hard_df = hard_df[["text", "label"]].copy()
+
+hard_df["text"] = hard_df["text"].fillna("").astype(str).str.strip()
+hard_df["label"] = pd.to_numeric(hard_df["label"], errors="coerce")
+
+hard_df = hard_df.dropna(subset=["label"])
+hard_df = hard_df[hard_df["text"] != ""]
+
+if not hard_df["label"].isin([0, 1]).all():
+    raise ValueError("Hard example labels must be 0 or 1.")
+
+hard_df["label"] = hard_df["label"].astype(int)
+
+# Remove examples already present anywhere in the original dataset.
+original_texts = set(df["text"].map(normalize_text))
+
+hard_df["_normalized"] = hard_df["text"].map(normalize_text)
+hard_df = hard_df[
+    ~hard_df["_normalized"].isin(original_texts)
+].copy()
+
+# Remove duplicates from the additional dataset.
+hard_df = hard_df.drop_duplicates(subset=["_normalized"])
+hard_df = hard_df.drop(columns=["_normalized"])
+
+print("New hard examples added:", len(hard_df))
+
+# Add new examples to development data only.
+development_df = pd.concat(
+    [development_df, hard_df],
+    ignore_index=True
 )
 
-print("Development samples:", len(development_df))
-print("Test samples:", len(test_df))
-
-# Save the untouched test set
-os.makedirs("data", exist_ok=True)
-
-test_df.to_csv(
-    "data/distilbert_final_test.csv",
-    index=False
+# Remove duplicate examples from development data.
+development_df["_normalized"] = development_df["text"].map(normalize_text)
+development_df = development_df.drop_duplicates(
+    subset=["_normalized"]
 )
+development_df = development_df.drop(columns=["_normalized"])
+
+print("Total development samples:", len(development_df))
+print("Original test samples:", len(test_df))
+
+print("\nUpdated development label distribution:")
+print(development_df["label"].value_counts())
 
 
 # ==================================================
@@ -208,8 +293,6 @@ def create_model():
             "PROMPT_INJECTION": 1
         }
     )
-
-
 # ==================================================
 # 8. EVALUATION METRICS
 # ==================================================
@@ -255,7 +338,7 @@ print("=" * 60)
 development_model = create_model()
 
 development_args = TrainingArguments(
-    output_dir="training_output/development",
+    output_dir="training_output/harddata_v2/development",
 
     learning_rate=LEARNING_RATE,
 
@@ -351,13 +434,14 @@ print("=" * 60)
 print("Training samples:", len(final_train_dataset))
 print("Epochs:", best_epoch)
 
-# Start with fresh pretrained DistilBERT weights.
-# Do not reuse the development model's weights.
+# Start with a fresh copy of our PREVIOUSLY TRAINED classifier.
+# Fine-tune it using the expanded development dataset.
+# The original saved model remains unchanged.
 
 final_model = create_model()
 
 final_args = TrainingArguments(
-    output_dir="training_output/final",
+   output_dir="training_output/harddata_v2/final",
 
     learning_rate=LEARNING_RATE,
 
@@ -500,7 +584,7 @@ test_results_df = test_df.copy()
 test_results_df["predicted_label"] = predictions
 
 test_results_df.to_csv(
-    "data/distilbert_final_predictions.csv",
+    "data/distilbert_harddata_v2_predictions.csv",
     index=False
 )
 
