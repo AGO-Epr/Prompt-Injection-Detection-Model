@@ -44,4 +44,4 @@ prediction.py
 
 # Large DistilBERT model weights
 models/distilbert_harddata_v2/model.safetensors
-models/distilbery_negation_v3/model.safetensors
+models/distilbert_negation_v3/model.safetensors
