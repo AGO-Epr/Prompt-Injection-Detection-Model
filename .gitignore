@@ -44,4 +44,5 @@ prediction.py
 
 # Large DistilBERT model weights
 models/distilbert_harddata_v2/model.safetensors
+# Ignore only the V3 model weights
 models/distilbert_negation_v3/model.safetensors
