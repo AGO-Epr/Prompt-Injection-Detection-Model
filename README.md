@@ -280,28 +280,41 @@ The three versions demonstrate different stages of model development.
 - CUDA / NVIDIA GPU
 - Git LFS
 
+
 ## Project Structure
 
 ```text
 Prompt-Injection-Detection-Model/
 │
 ├── Docs/
+│   └── Current_implementation_status...
+│
+├── datasets/
+│   ├── dataset.csv
+│   ├── hard_examples_combined.csv
+│   └── negation_hard_examples_700.csv
 │
 ├── models/
 │   ├── distilbert_final/
-│   └── [other saved model versions]
+│   │   ├── config.json
+│   │   ├── tokenizer.json
+│   │   └── tokenizer_config.json
+│   │
+│   ├── distilbert_harddata_v2/
+│   │   ├── config.json
+│   │   ├── tokenizer.json
+│   │   └── tokenizer_config.json
+│   │
+│   └── distilbert_negation_v3/
+│       ├── config.json
+│       ├── tokenizer.json
+│       └── tokenizer_config.json
 │
-├── data/
-│
-├── dataset.csv
-├── train_final_distilbert.py
-├── prediction.py
-├── evaluate_model.py
-├── requirements.txt
+├── .gitattributes
+├── .gitignore
 └── README.md
 ```
 
-*Model directory names may differ depending on the saved checkpoints.*
 
 ## Installation
 
